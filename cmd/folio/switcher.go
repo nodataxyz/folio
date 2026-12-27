@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dixie6502/folio/internal/notebook"
-	"github.com/dixie6502/folio/internal/notes"
-	"github.com/dixie6502/folio/internal/picker"
+	"github.com/nodataxyz/folio/internal/notebook"
+	"github.com/nodataxyz/folio/internal/notes"
+	"github.com/nodataxyz/folio/internal/picker"
 )
 
 // switchArgs are the switcher's arguments.

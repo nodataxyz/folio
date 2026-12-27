@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/dixie6502/folio/internal/gitcmd"
+	"github.com/nodataxyz/folio/internal/gitcmd"
 )
 
 // CheckOut puts a store notebook in its store's checkout, so git can read and

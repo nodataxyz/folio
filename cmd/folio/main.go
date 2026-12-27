@@ -14,8 +14,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/dixie6502/folio/internal/notebook"
-	"github.com/dixie6502/folio/internal/storesync"
+	"github.com/nodataxyz/folio/internal/notebook"
+	"github.com/nodataxyz/folio/internal/storesync"
 )
 
 const usage = `usage:

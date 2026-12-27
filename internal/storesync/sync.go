@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dixie6502/folio/internal/gitcmd"
-	"github.com/dixie6502/folio/internal/notebook"
+	"github.com/nodataxyz/folio/internal/gitcmd"
+	"github.com/nodataxyz/folio/internal/notebook"
 )
 
 // lockWait is how long a sync waits for another one holding the same store

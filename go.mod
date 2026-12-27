@@ -1,4 +1,4 @@
-module github.com/dixie6502/folio
+module github.com/nodataxyz/folio
 
 go 1.27
 

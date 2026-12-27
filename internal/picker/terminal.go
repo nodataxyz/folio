@@ -8,7 +8,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/dixie6502/folio/internal/notes"
+	"github.com/nodataxyz/folio/internal/notes"
 	"golang.org/x/term"
 )
 

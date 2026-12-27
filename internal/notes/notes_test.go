@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/dixie6502/folio/internal/testutil"
+	"github.com/nodataxyz/folio/internal/testutil"
 )
 
 // names returns the names of list.

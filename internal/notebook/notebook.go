@@ -21,7 +21,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dixie6502/folio/internal/gitcmd"
+	"github.com/nodataxyz/folio/internal/gitcmd"
 )
 
 // Names of the folders and markers that make up the layout.

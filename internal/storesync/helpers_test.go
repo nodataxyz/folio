@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dixie6502/folio/internal/notebook"
-	"github.com/dixie6502/folio/internal/testutil"
+	"github.com/nodataxyz/folio/internal/notebook"
+	"github.com/nodataxyz/folio/internal/testutil"
 )
 
 // testTime is the fixed clock of every test Syncer.

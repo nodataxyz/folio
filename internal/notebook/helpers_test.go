@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dixie6502/folio/internal/testutil"
+	"github.com/nodataxyz/folio/internal/testutil"
 )
 
 // Helpers shared with the other packages' tests.

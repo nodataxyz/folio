@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dixie6502/folio/internal/gitcmd"
+	"github.com/nodataxyz/folio/internal/gitcmd"
 )
 
 // Conflict files: <name><ConflictTag><host>-<UTC time><extension>.

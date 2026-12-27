@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dixie6502/folio/internal/picker"
-	"github.com/dixie6502/folio/internal/testutil"
+	"github.com/nodataxyz/folio/internal/picker"
+	"github.com/nodataxyz/folio/internal/testutil"
 )
 
 func TestParseSwitchArgs(t *testing.T) {

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dixie6502/folio/internal/notes"
 	"github.com/mattn/go-runewidth"
+	"github.com/nodataxyz/folio/internal/notes"
 )
 
 func TestDecoder(t *testing.T) {

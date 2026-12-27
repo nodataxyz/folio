@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dixie6502/folio/internal/notebook"
-	"github.com/dixie6502/folio/internal/testutil"
+	"github.com/nodataxyz/folio/internal/notebook"
+	"github.com/nodataxyz/folio/internal/testutil"
 )
 
 // folio runs the command line in dir with stdin and returns its exit code,

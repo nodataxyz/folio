@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dixie6502/folio/internal/testutil"
+	"github.com/nodataxyz/folio/internal/testutil"
 )
 
 func TestStatusRecordsAndCheckReports(t *testing.T) {

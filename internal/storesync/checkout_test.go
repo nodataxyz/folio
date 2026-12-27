@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dixie6502/folio/internal/notebook"
+	"github.com/nodataxyz/folio/internal/notebook"
 )
 
 // sparseMachine syncs notebooks one and two from a full machine, then clones
