@@ -105,7 +105,7 @@ func TestStoreOnlyInAnOwnerFolder(t *testing.T) {
 	topic := mkdir(t, filepath.Join(scratch, "topic"))
 	store(t, filepath.Join(env.Home, ".hidden", "owner")) // never listed
 
-	if _, err := env.Init(topic, false, nil); err == nil || !strings.Contains(err.Error(), "--local") {
+	if _, err := env.Init(topic, Place{}, nil); err == nil || !strings.Contains(err.Error(), "--local") {
 		t.Fatalf("a shallow notebooks/ must not count as a store, got %v", err)
 	}
 	if stores, misplaced := env.Stores(); len(stores)+len(misplaced) != 0 {

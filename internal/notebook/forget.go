@@ -17,11 +17,11 @@ func (e Env) Forget(folder string, confirm Confirm) (string, error) {
 	if exists(folder) {
 		return "", fmt.Errorf("%s exists: only an orphan's notebook is forgotten", folder)
 	}
-	notebook, err := e.storeNotebook(folder)
+	notebook, err := e.storeNotebook(folder, e.readNaming())
 	if err != nil {
 		return "", err
 	}
-	if notebook == "" || !IsNotebook(notebook) {
+	if !e.serves(notebook, folder) {
 		return "", fmt.Errorf("%s has no notebook", folder)
 	}
 	question := fmt.Sprintf("delete %s and the %d file(s) in it?", notebook, countFiles(notebook))

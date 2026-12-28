@@ -16,7 +16,7 @@ func TestRoleLayoutFindAndInit(t *testing.T) {
 	project := repo(t, filepath.Join(env.Home, codeRoot, "GitHub", "owner", "project"))
 	want := filepath.Join(storeDir, "project")
 
-	got, err := env.Init(project, false, nil)
+	got, err := env.Init(project, Place{}, nil)
 	wantPath(t, got, err, want)
 	got, err = env.Find(mkdir(t, filepath.Join(project, "deep")))
 	wantPath(t, got, err, want)
@@ -34,12 +34,12 @@ func TestRoleLayoutWithoutAStore(t *testing.T) {
 	store(t, filepath.Join(env.Home, codeRoot, "GitHub", "owner")) // beside the code: too deep under ~/src
 	project := repo(t, filepath.Join(env.Home, codeRoot, "GitHub", "owner", "project"))
 
-	_, err := env.Init(project, false, nil)
+	_, err := env.Init(project, Place{}, nil)
 	wantError(t, err, "no store "+filepath.Join(env.Home, notesRoot, "owner", StoreDir))
 
 	store(t, filepath.Join(env.Home, notesRoot, "owner"))
 	beside := mkdir(t, filepath.Join(env.Home, notesRoot, "owner", "topic")) // no project under ~/notes
-	_, err = env.Init(beside, false, nil)
+	_, err = env.Init(beside, Place{}, nil)
 	wantError(t, err, "no store serves "+beside)
 }
 
@@ -67,7 +67,7 @@ func TestRoleLayoutCheck(t *testing.T) {
 	if len(problems) != 2 {
 		t.Errorf("want 2 problems, got %q", problems)
 	}
-	if !env.HasFolder(filepath.Join(storeDir, "here")) || env.HasFolder(filepath.Join(storeDir, "gone")) {
+	if !env.HasFolder(filepath.Join(storeDir, "here"), "") || env.HasFolder(filepath.Join(storeDir, "gone"), "") {
 		t.Error("HasFolder: want here served and gone orphan")
 	}
 }
@@ -79,7 +79,7 @@ func TestRoleLayoutMove(t *testing.T) {
 	owner := filepath.Join(env.Home, codeRoot, "GitHub", "owner")
 	oldPath := mkdir(t, filepath.Join(owner, "old"))
 
-	if _, err := env.Move(oldPath, filepath.Join(owner, "new"), outsideSparseStores); err != nil {
+	if _, err := env.Move(oldPath, filepath.Join(owner, "new")); err != nil {
 		t.Fatal(err)
 	}
 	if !IsNotebook(filepath.Join(storeDir, "new")) || exists(oldNotebook) {
@@ -94,7 +94,7 @@ func TestRoleLayoutMoveBetweenHosts(t *testing.T) {
 	forgejo := filepath.Join(env.Home, codeRoot, "Forgejo", "owner", "project")
 	mkdir(t, filepath.Dir(forgejo))
 
-	if _, err := env.Move(github, forgejo, outsideSparseStores); err != nil {
+	if _, err := env.Move(github, forgejo); err != nil {
 		t.Fatal(err)
 	}
 	if !isDir(forgejo) || exists(github) || !IsNotebook(notebook) {
@@ -102,8 +102,8 @@ func TestRoleLayoutMoveBetweenHosts(t *testing.T) {
 	}
 	got, err := env.Find(forgejo)
 	wantPath(t, got, err, notebook)
-	_, err = env.Move(github, forgejo, outsideSparseStores)
-	wantError(t, err, "nothing to move")
+	_, err = env.Move(github, forgejo)
+	wantError(t, err, "no notebook to move")
 }
 
 func TestRoleLayoutRefusesAClash(t *testing.T) {
@@ -114,9 +114,9 @@ func TestRoleLayoutRefusesAClash(t *testing.T) {
 
 	_, err := env.Find(github)
 	wantError(t, err, "also serves "+forgejo+": clash")
-	_, err = env.Init(forgejo, false, nil)
+	_, err = env.Init(forgejo, Place{}, nil)
 	wantError(t, err, "also serves "+github+": clash")
-	_, err = env.Move(github, filepath.Join(filepath.Dir(github), "renamed"), outsideSparseStores)
+	_, err = env.Move(github, filepath.Join(filepath.Dir(github), "renamed"))
 	wantError(t, err, "also serves "+forgejo+": clash")
 	mkdir(t, filepath.Join(env.Home, "attic"))
 	run(t, env.Home, "mv", github, filepath.Join(env.Home, "attic", "project"))

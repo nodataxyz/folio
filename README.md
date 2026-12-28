@@ -3,8 +3,8 @@
 A notational-velocity switcher over plain-markdown notes, one notebook per
 folder. Notebooks live outside your projects, never inside them: a clone's
 notebook sits in its owner's `notebooks/` store, a git repository synced
-between machines, and any other folder can keep a local `notes/`. Structure
-comes mainly from `#tags` you define inside the notes (e.g. `#moc` for a map of
+between machines; any other folder can have a notebook in a store you choose, or
+keep a local `notes/`. Structure comes mainly from `#tags` you define inside the notes (e.g. `#moc` for a map of
 content). Edit with vim + the wikijump.vim plugin.
 
 ## Usage
@@ -14,7 +14,10 @@ folio [-c] [<query>]       switch among the current notebook's notes
 folio --all [<query>]      switch among every store's notes (open only)
 folio --filter <query>     print the current notebook's matches, best first
 folio --dir                print the current notebook's folder
-folio init [--local]       create the current folder's notebook
+folio init                 create the current folder's notebook
+folio init --store <owner> create it in this owner's store, for a folder no
+                             store serves
+folio init --local         create it as notes/ in the folder
 folio mv <old> <new>       move a folder and its notebook
 folio forget <folder>      delete an orphan's notebook and its notes
 folio check                report problems; exit 1 if any
@@ -73,8 +76,13 @@ Both layouts work side by side; folio picks the store from where the project
 sits. Two projects `~/src/<host>/<owner>/<repo>` under different hosts would
 share one notebook: folio never guesses which one owns it, so it refuses to
 open, create, move or forget that notebook, and `folio check` reports the clash.
-Folders under `~/src` or `~/notes` other than such projects have no store
-notebook.
+The layout gives other folders under `~/src` or `~/notes` no store notebook.
+
+A folder that no store serves by its place (`~/tool`, say) can still have a store
+notebook, which names it: its `.notebook` marker, empty otherwise, holds one line,
+the folder written from home (`~/tool`). The notebook sits in any store, under any
+name. `folio init`, `mv` and `forget` see only the notebooks checked out: in a
+sparse store, run `folio sync` before using them on a folder that just appeared.
 
 - A **store** is a `notebooks/` folder holding `.folio`, in an owner folder
   (`~/<host>/<owner>/`, or `~/notes/<owner>/` in the layout by role). You set
@@ -82,20 +90,26 @@ notebook.
   --filter=blob:none --sparse <url> ~/GitHub/<owner>/notebooks`. The marker is committed, so it comes with the
   clone. folio never creates a store.
 - A **notebook** is a folder holding `.notebook`: one per project in a store,
-  named after the project's folder, or a **local notebook**, a `notes/` folder
-  inside the folder it serves, never synced.
+  named after the project's folder, or naming its folder in its marker; or a
+  **local notebook**, a `notes/` folder inside the folder it serves, never synced.
 - The **current notebook**: take the git top level (for a worktree, its main
   checkout, so a worktree shares its repository's notebook), else the current
   folder. Its notebook is the one in the store serving it (its parent's, or
-  `~/notes/<owner>/notebooks` for `~/src/<host>/<owner>/<repo>`), else the nearest
-  `notes/` up to `~` (never `~` itself); inside a store's notebook, that
-  notebook. Elsewhere folio refuses: there is no default notebook.
+  `~/notes/<owner>/notebooks` for `~/src/<host>/<owner>/<repo>`); with no such
+  store, the store notebook naming the folder. Else it is the nearest up to `~`
+  (never `~` itself): a store notebook naming the folder (only when no store
+  serves the project), or its `notes/`. Inside a store's notebook, it is that
+  notebook. Two notebooks naming one folder, or one naming a folder that has its
+  own `notes/`, are a clash: folio refuses. Elsewhere it refuses too: there is no
+  default notebook.
 
 `folio init` creates the current folder's notebook in the store serving it and
-copies the template into it. With no store there, it asks whether to create a
-local `notes/` instead (warning when that would sit inside a repository);
-`folio init --local` does it without asking. Without a terminal it never asks:
-it fails and names `--local`, so a calling tool never answers for you.
+copies the template into it. With no store there, it asks where: a local `notes/`
+(saying so when that would sit inside a repository), or one of the stores, in a
+notebook naming the folder. `folio init --local` and `folio init --store <owner>`
+choose without asking (`<host>/<owner>` when an owner has stores under two hosts).
+Without a terminal it never asks: it fails and names both options, so a calling
+tool never answers for you.
 
 The template is the store's `.template/` if it has one, else
 `~/.config/folio/template/` (`$XDG_CONFIG_HOME` honoured); it is copied without
@@ -117,8 +131,10 @@ automatically.
 - `folio mv <old> <new>` moves a folder and its notebook together: `git mv`
   where git tracks them (so history follows), else a plain move; across stores,
   copy then delete. When you already moved the folder by hand, it moves only
-  the notebook. In a sparse store, it first adds both notebooks to the
-  checkout.
+  the notebook. A notebook naming its folder stays in place and names the new one,
+  unless a store serves the new folder: it moves there. For each folder inside
+  that a notebook names, it prints the `folio mv` to run next. In a sparse
+  store, it first adds both notebooks to the checkout.
 - `folio forget <folder>` deletes an orphan's notebook after a `y` on a prompt
   that counts every file it deletes. It refuses a notebook whose folder exists,
   and refuses to run without a terminal.
@@ -135,16 +151,16 @@ lock; every git command times out after 2 minutes.
 
 Each sync of a store:
 
-1. grows a sparse checkout to the notebooks whose folders exist on this machine
-   (never removing one);
-2. commits every change as `<host> · <UTC time>`;
-3. fetches, and merges with `git merge-tree`, touching no file until the result
+1. commits every change as `<host> · <UTC time>`;
+2. fetches, and merges with `git merge-tree`, touching no file until the result
    is ready; `git reset --keep` then moves to it, and retries on the next sync
    if you edited a file meanwhile;
-4. on a conflict, keeps the remote version in place and yours beside it as
+3. on a conflict, keeps the remote version in place and yours beside it as
    `<name>.conflict-<host>-<UTC time>.md`; a deleted file against a modified one
    keeps the modified file; a file against a folder keeps both, the file renamed
    `<name>~<side>`. Sync never stops on a conflict;
+4. grows a sparse checkout to the notebooks whose folders, named ones included,
+   exist on this machine (never removing one);
 5. scans the commits to push with `gitleaks`: a finding, or `gitleaks` missing,
    keeps them local;
 6. pushes. History is never rewritten.
@@ -156,7 +172,8 @@ Each store's last success and last error go to `~/.cache/folio/status.json`
 
 `folio check` changes nothing, and exits 1 when it reports any of: orphan
 notebooks (with the `folio mv` or `folio forget` to run), notebooks serving
-projects under two hosts, stray folders in a
+projects under two hosts, markers naming no folder, or naming one that another
+notebook or a store serves or that has its own `notes/`, stray folders in a
 store, nested notebooks, store markers outside a `notebooks/` folder, conflict
 files, and stores that do not sync (no git, no remote, no upstream yet, unpushed
 commits, never synced, last synced over an hour ago, or a last sync that failed,

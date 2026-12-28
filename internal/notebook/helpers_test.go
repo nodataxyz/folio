@@ -64,7 +64,13 @@ func syncedStore(t *testing.T, parent string) string {
 // notebookAt creates a notebook (its marker) at path and returns it.
 func notebookAt(t *testing.T, path string) string {
 	t.Helper()
-	write(t, filepath.Join(path, NotebookMarker), "")
+	return namedAt(t, path, "")
+}
+
+// namedAt creates a notebook at path whose marker is marker, and returns it.
+func namedAt(t *testing.T, path, marker string) string {
+	t.Helper()
+	write(t, filepath.Join(path, NotebookMarker), marker)
 	return path
 }
 
@@ -87,9 +93,8 @@ func wantError(t *testing.T, err error, fragment string) {
 	}
 }
 
-// yes and no answer every question.
+// yes answers every question.
 func yes(string) bool { return true }
-func no(string) bool  { return false }
 
-// outsideSparseStores is a no-op CheckOut: no store here is sparse.
-func outsideSparseStores(string) error { return nil }
+// pick answers every choice with option index (-1 for none).
+func pick(index int) Choose { return func(string, []string) int { return index } }

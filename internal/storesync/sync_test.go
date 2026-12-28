@@ -5,10 +5,12 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/nodataxyz/folio/internal/notebook"
 	"github.com/nodataxyz/folio/internal/testutil"
 )
 
@@ -192,6 +194,45 @@ func TestSyncGrowsTheSparseCheckout(t *testing.T) {
 	}
 	mustSync(t, a, full)
 	read(t, filepath.Join(full, "three", "note.md"))
+}
+
+func TestSyncGrowsTheSparseCheckoutToANamedFolder(t *testing.T) {
+	home := isolate(t)
+	run(t, home, "git", "config", "--global", "grep.patternType", "fixed") // must not matter
+	url := newRemote(t, home)
+	full, a := machine(t, home, "a", url)
+	for name, marker := range map[string]string{"tool": "~/tool\n", "absent": "~/absent\n", "beside": "~/elsewhere\n", "plain": ""} {
+		write(t, filepath.Join(full, name, notebook.NotebookMarker), marker)
+	}
+	mustSync(t, a, full)
+	store, c := machine(t, home, "c", url, "--filter=blob:none", "--sparse")
+	mkdir(t, filepath.Join(home, "c", "tool"))
+	mkdir(t, filepath.Join(filepath.Dir(store), "beside")) // the layout's folder, but its marker names another
+
+	mustSync(t, c, store)
+	var got []string
+	for _, dir := range notebook.Notebooks(store) {
+		got = append(got, filepath.Base(dir))
+	}
+	if !slices.Equal(got, []string{"tool"}) {
+		t.Fatalf("got notebooks %q checked out, want tool only", got)
+	}
+}
+
+func TestSyncCommitsWhenTheMarkersCannotBeFetched(t *testing.T) {
+	home := isolate(t)
+	url := newRemote(t, home)
+	full, a := machine(t, home, "a", url)
+	write(t, filepath.Join(full, "tool", notebook.NotebookMarker), "~/tool\n")
+	mustSync(t, a, full)
+	store, c := machine(t, home, "c", url, "--filter=blob:none", "--sparse")
+	run(t, store, "git", "remote", "set-url", "origin", "file://"+filepath.Join(home, "unreachable"))
+	write(t, filepath.Join(store, "new", notebook.NotebookMarker), "")
+
+	outcome, err := c.Store(store)
+	if err == nil || !outcome.Committed {
+		t.Fatalf("want the note committed and the fetch failed, got %v, %v", outcome, err)
+	}
 }
 
 func TestSyncSkipsAStoreItCannotSync(t *testing.T) {

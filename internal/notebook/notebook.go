@@ -9,6 +9,9 @@
 //   - by role: the store ~/notes/<owner>/notebooks serves the projects
 //     ~/src/<host>/<owner>/<repo>, of any host.
 //
+// A store notebook can instead name the folder it serves, anywhere below ~, in
+// its marker (see parseMarker).
+//
 // A local notebook is a notes/ folder inside the folder it serves. Either kind
 // of notebook holds a .notebook marker.
 package notebook
@@ -55,6 +58,11 @@ var ErrNoNotebook = errors.New("no notebook here: folio init")
 type Env struct {
 	Home     string // the user's home folder
 	Template string // the global template folder (may not exist)
+
+	// CheckOut, when set, puts a store notebook in its store's checkout, so git
+	// can read and write it there: in a sparse store, it adds the notebook to
+	// the sparse set. storesync.CheckOut is the implementation.
+	CheckOut func(notebook string) error
 }
 
 // NewEnv reads the environment: $HOME and $XDG_CONFIG_HOME.
@@ -76,7 +84,8 @@ type location struct {
 	store    string // the store dir lies in, if any; the fields below are then unset
 	ref      string // the folder a notebook belongs to (a repository's main checkout)
 	inRepo   bool   // whether ref is a repository
-	notebook string // ref's notebook in its owner's store; "" without a store
+	notebook string // where ref's store notebook sits or would sit; "" for nowhere
+	naming   naming // the notebooks naming a folder; none when a store serves ref by the layout
 }
 
 // locate works out where folder dir stands; it fails on a clash.
@@ -87,14 +96,19 @@ func (e Env) locate(dir string) (location, error) {
 		return here, nil
 	}
 	here.ref, here.inRepo = referenceFolder(here.dir)
+	if !e.inLayout(here.ref) {
+		here.naming = e.readNaming()
+	}
 	var err error
-	here.notebook, err = e.storeNotebook(here.ref)
+	here.notebook, err = e.storeNotebook(here.ref, here.naming)
 	return here, err
 }
 
 // Find returns the notebook of folder dir: inside a store, the notebook dir
-// lies in; else the reference folder's notebook in its owner's store; else
-// the nearest local notes/ from dir up to, not including, the home folder.
+// lies in; else the reference folder's store notebook; else the nearest from
+// dir up to, not including, the home folder: a store notebook naming the
+// folder (for a reference folder outside the layout), or its local notes/; a
+// folder with both is a clash.
 func (e Env) Find(dir string) (string, error) {
 	here, err := e.locate(dir)
 	if err != nil {
@@ -108,10 +122,18 @@ func (e Env) Find(dir string) (string, error) {
 		}
 		return "", fmt.Errorf("inside the store %s, but not in a notebook", here.store)
 	}
-	if here.notebook != "" && IsNotebook(here.notebook) {
-		return here.notebook, nil
+	if e.serves(here.notebook, here.ref) {
+		return here.notebook, e.localClash(here.notebook, here.ref)
 	}
 	for d := here.dir; d != e.Home && d != filepath.Dir(d); d = filepath.Dir(d) {
+		if e.inLayout(d) {
+			here.naming = nil // a store's project: a parent's named notebook is not its own
+		}
+		if named, err := here.naming.notebook(d); err != nil {
+			return "", err
+		} else if named != "" {
+			return named, e.localClash(named, d)
+		}
 		if local := filepath.Join(d, LocalDir); IsNotebook(local) {
 			return local, nil
 		}
@@ -119,20 +141,67 @@ func (e Env) Find(dir string) (string, error) {
 	return "", ErrNoNotebook
 }
 
-// storeNotebook returns where folder ref's notebook sits in its owner's
-// store; "" when no store serves ref. A notebook that also serves another
-// existing folder is a clash, an error: folio never guesses which folder owns
-// it.
-func (e Env) storeNotebook(ref string) (string, error) {
-	store := e.storeFor(ref)
-	if !e.isStore(store) {
-		return "", nil
+// storeNotebook returns where folder ref's store notebook sits or would sit:
+// its place in the store the layout gives it, which a notebook naming another
+// folder may hold (see serves); without such a store, the notebook naming ref,
+// or "". A notebook that also serves another existing folder is a clash, an
+// error: folio never guesses which folder owns it.
+func (e Env) storeNotebook(ref string, naming naming) (string, error) {
+	if !e.inLayout(ref) {
+		return naming.notebook(ref)
 	}
-	notebook := filepath.Join(store, filepath.Base(ref))
-	if others := slices.DeleteFunc(e.folders(notebook), func(folder string) bool { return folder == ref }); len(others) > 0 {
-		return "", fmt.Errorf("%s also serves %s: clash, rename all but one (folio check)", notebook, strings.Join(others, " and "))
+	notebook := e.place(ref)
+	if named, err := e.namedFolder(notebook); err != nil || named != "" {
+		return notebook, err
+	}
+	if err := e.layoutClash(notebook, ref); err != nil {
+		return "", err
 	}
 	return notebook, nil
+}
+
+// localClash fails when folder, named by the store notebook, also has a local
+// notes/: one of the two would be hidden. In the layout the store's wins.
+func (e Env) localClash(notebook, folder string) error {
+	if local := filepath.Join(folder, LocalDir); !e.inLayout(folder) && IsNotebook(local) {
+		return fmt.Errorf("%s has two notebooks, %s and %s: clash, keep one", folder, notebook, local)
+	}
+	return nil
+}
+
+// layoutClash fails when the layout gives notebook an existing folder other
+// than those in refs.
+func (e Env) layoutClash(notebook string, refs ...string) error {
+	others := slices.DeleteFunc(e.folders(notebook, ""), func(folder string) bool { return slices.Contains(refs, folder) })
+	if len(others) > 0 {
+		return fmt.Errorf("%s also serves %s: clash, rename all but one (folio check)", notebook, strings.Join(others, " and "))
+	}
+	return nil
+}
+
+// place returns where the layout puts folder ref's notebook, in a store that
+// may not exist.
+func (e Env) place(ref string) string { return filepath.Join(e.storeFor(ref), filepath.Base(ref)) }
+
+// serves reports whether notebook, as storeNotebook returned it for folder
+// ref, is a notebook of ref's: one that names no other folder.
+func (e Env) serves(notebook, ref string) bool {
+	if notebook == "" || !IsNotebook(notebook) {
+		return false
+	}
+	named, err := e.namedFolder(notebook)
+	return err == nil && (named == "" || named == ref)
+}
+
+// inLayout reports whether the layout gives folder ref a store that exists.
+func (e Env) inLayout(ref string) bool { return e.isStore(e.storeFor(ref)) }
+
+// checkOut puts notebook in its store's checkout (see Env.CheckOut).
+func (e Env) checkOut(notebook string) error {
+	if e.CheckOut == nil {
+		return nil
+	}
+	return e.CheckOut(notebook)
 }
 
 // storeFor returns where the store serving folder ref would sit, "" for none:
@@ -159,8 +228,8 @@ func (e Env) homeParts(path string) []string {
 	return strings.Split(rel, string(filepath.Separator))
 }
 
-// servedFolder returns the folder a store notebook serves, the inverse of
-// storeFor: beside the store, or ~/src/<host>/<owner>/<repo> for a notebook
+// servedFolder returns the folder the layout gives a store notebook, the
+// inverse of storeFor: beside the store, or ~/src/<host>/<owner>/<repo> for a notebook
 // in ~/notes/<owner>/notebooks, where host fills the host level.
 func (e Env) servedFolder(notebook, host string) string {
 	store := filepath.Dir(notebook)
@@ -176,10 +245,17 @@ func (e Env) isRoleStore(store string) bool {
 	return len(parts) > 0 && parts[0] == notesRoot
 }
 
-// folders returns the existing folders a store notebook serves: the one
-// beside its store, or every ~/src/<host>/<owner>/<repo> for a notebook in
+// folders returns the existing folders a store notebook serves: the one its
+// marker names, if named is set; else those the layout gives it, the one beside
+// its store, or every ~/src/<host>/<owner>/<repo> for a notebook in
 // ~/notes/<owner>/notebooks. More than one is a clash.
-func (e Env) folders(notebook string) []string {
+func (e Env) folders(notebook, named string) []string {
+	if named != "" {
+		if exists(named) {
+			return []string{named}
+		}
+		return nil
+	}
 	hosts := []string{""}
 	if e.isRoleStore(filepath.Dir(notebook)) {
 		hosts = nil
@@ -197,17 +273,21 @@ func (e Env) folders(notebook string) []string {
 }
 
 // missingStore says, for messages, that no store serves folder ref, naming
-// where one would sit.
+// where one would sit, if one can.
 func (e Env) missingStore(ref string) string {
-	if store := e.storeFor(ref); store != "" {
+	if store := e.storeFor(ref); len(e.homeParts(store)) == storeDepth {
 		return "no store " + store
 	}
 	return "no store serves " + ref
 }
 
 // HasFolder reports whether a folder a store notebook serves exists on this
-// machine (it is no orphan).
-func (e Env) HasFolder(notebook string) bool { return len(e.folders(notebook)) > 0 }
+// machine (it is no orphan). It takes the marker's content, as the notebook may
+// be outside a sparse checkout; one that names no folder serves none.
+func (e Env) HasFolder(notebook, marker string) bool {
+	named, err := e.parseMarker(marker)
+	return err == nil && len(e.folders(notebook, named)) > 0
+}
 
 // isStore reports whether dir is a store: ~/<host>/<owner>/notebooks or
 // ~/notes/<owner>/notebooks holding the store marker.
@@ -255,6 +335,23 @@ func Notebooks(store string) []string {
 		}
 	}
 	return notebooks
+}
+
+// StoreNames returns the name of each store: its owner, as <host>/<owner> when
+// the owner has stores under several hosts.
+func StoreNames(stores []string) []string {
+	storesOf := map[string]int{}
+	for _, store := range stores {
+		storesOf[Owner(store)]++
+	}
+	names := make([]string, len(stores))
+	for i, store := range stores {
+		names[i] = Owner(store)
+		if storesOf[names[i]] > 1 {
+			names[i] = filepath.Base(filepath.Dir(filepath.Dir(store))) + "/" + names[i]
+		}
+	}
+	return names
 }
 
 // Owner returns the name of the owner folder a store sits in.

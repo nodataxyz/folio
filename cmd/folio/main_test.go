@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +45,38 @@ func TestInitAndDir(t *testing.T) {
 	}
 	if code, stdout, _ := folio(t, topic, "", "--dir"); code != 0 || stdout != want {
 		t.Fatalf("--dir: %d %q", code, stdout)
+	}
+}
+
+func TestInitInANamedStore(t *testing.T) {
+	home := tempHome(t)
+	writeFile(t, filepath.Join(home, "notes", "owner", "notebooks", ".folio"))
+	tool := testutil.Mkdir(t, filepath.Join(home, "tool"))
+	want := filepath.Join(home, "notes", "owner", "notebooks", "tool") + "\n"
+
+	if code, _, stderr := folio(t, tool, "2\n", "init"); code != 1 || !strings.Contains(stderr, "--store <owner>") {
+		t.Fatalf("init without a terminal must not ask: %d %q", code, stderr)
+	}
+	if code, stdout, stderr := folio(t, tool, "", "init", "--store", "owner"); code != 0 || stdout != want {
+		t.Fatalf("init --store: %d %q %q", code, stdout, stderr)
+	}
+	if code, stdout, _ := folio(t, tool, "", "--dir"); code != 0 || stdout != want {
+		t.Fatalf("--dir: %d %q", code, stdout)
+	}
+	if code, _, stderr := folio(t, tool, "", "init", "--store"); code != 1 || !strings.Contains(stderr, "unknown arguments") {
+		t.Fatalf("--store without an owner: %d %q", code, stderr)
+	}
+}
+
+func TestChoose(t *testing.T) {
+	for answer, want := range map[string]int{"1\n": 0, " 2 \n": 1, "": -1, "\n": -1, "0\n": -1, "3\n": -1, "y\n": -1} {
+		var stderr strings.Builder
+		if got := choose(bufio.NewReader(strings.NewReader(answer)), &stderr, "where", []string{"here", "there"}); got != want {
+			t.Errorf("%q: got %d, want %d", answer, got, want)
+		}
+		if !strings.Contains(stderr.String(), "2. there") {
+			t.Errorf("options not listed: %q", stderr.String())
+		}
 	}
 }
 

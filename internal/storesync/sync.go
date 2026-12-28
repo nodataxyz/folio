@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -139,8 +140,9 @@ func (st state) unpushed() string {
 	return "HEAD" // never pushed: all of them
 }
 
-// cycle runs one sync of store, under its lock: grow the checkout, commit,
-// fetch, merge (then grow again, for new remote notebooks), scan, push.
+// cycle runs one sync of store, under its lock: commit, fetch, merge, grow the
+// checkout, scan, push. The growth may fetch files, so it comes once the
+// commit is made and the remote was reached.
 func (s Syncer) cycle(store string) (Outcome, error) {
 	var outcome Outcome
 	st := probe(store)
@@ -160,7 +162,7 @@ func (s Syncer) cycle(store string) (Outcome, error) {
 		}
 	}
 
-	if err := s.growCheckout(store); err != nil {
+	if err := keepCheckedOut(store); err != nil {
 		return outcome, err
 	}
 	if outcome.Committed, err = s.commit(store); err != nil {
@@ -175,11 +177,9 @@ func (s Syncer) cycle(store string) (Outcome, error) {
 		if err != nil || merge.retry {
 			return outcome, err
 		}
-		if merge.merged {
-			if err := s.growCheckout(store); err != nil {
-				return outcome, err
-			}
-		}
+	}
+	if err := s.growCheckout(store); err != nil {
+		return outcome, err
 	}
 
 	if !st.hasUpstream && !hasCommit(store) {
@@ -255,47 +255,111 @@ func (s Syncer) scan(store, revisions string) error {
 	}
 }
 
-// growCheckout adds to a sparse store's checkout every notebook on disk (so a
-// new one can be committed) and every notebook whose folder exists on this
-// machine, plus the store's template. It never removes one.
-func (s Syncer) growCheckout(store string) error {
+// keepCheckedOut adds to a sparse store's checkout every notebook on disk, so
+// a new one can be committed.
+func keepCheckedOut(store string) error {
 	if !isSparse(store) {
 		return nil
 	}
-	listed, err := gitcmd.Run(store, "sparse-checkout", "list")
+	var names []string
+	for _, dir := range notebook.Notebooks(store) {
+		names = append(names, filepath.Base(dir))
+	}
+	return addToCheckout(store, names)
+}
+
+// growCheckout adds to a sparse store's checkout every notebook whose folder
+// exists on this machine, plus the store's template. It never removes one.
+func (s Syncer) growCheckout(store string) error {
+	outside, err := outsideCheckout(store)
 	if err != nil {
 		return err
 	}
-	inCheckout := map[string]bool{}
-	for _, dir := range strings.Split(listed, "\n") {
-		inCheckout[dir] = true
-	}
-	var add []string
-	want := func(name string) {
-		if !inCheckout[name] {
-			inCheckout[name] = true
-			add = append(add, name)
+	var names []string
+	for name, marker := range outside {
+		if name == notebook.TemplateDir || s.Notebooks.HasFolder(filepath.Join(store, name), marker) {
+			names = append(names, name)
 		}
 	}
-	for _, dir := range notebook.Notebooks(store) {
-		want(filepath.Base(dir))
+	return addToCheckout(store, names)
+}
+
+// outsideCheckout returns the committed folders of store that its sparse
+// checkout leaves out, each with its notebook marker's content; none when store
+// is not sparse.
+func outsideCheckout(store string) (map[string]string, error) {
+	if !isSparse(store) || !hasCommit(store) {
+		return nil, nil
 	}
-	tracked, _ := gitcmd.Run(store, "ls-tree", "-d", "--name-only", "-z", "HEAD")
+	inCheckout, err := checkedOut(store)
+	if err != nil {
+		return nil, err
+	}
+	tracked, err := gitcmd.Run(store, "ls-tree", "-d", "--name-only", "-z", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	outside := map[string]string{}
 	for _, name := range strings.Split(tracked, "\x00") {
-		if name == notebook.TemplateDir || (name != "" && s.Notebooks.HasFolder(filepath.Join(store, name))) {
-			want(name)
+		if name != "" && !inCheckout[name] {
+			outside[name] = ""
 		}
 	}
-	if len(add) == 0 {
+	if len(outside) == 0 {
+		return nil, nil
+	}
+	// The markers that are not empty: -z ends each path, not each line, as
+	// HEAD:<notebook>/.notebook NUL <line>. The flags undo what the user's git
+	// configuration may set.
+	found, err := gitcmd.Run(store, "grep", "-G", "--no-color", "--no-line-number", "--no-column", "--full-name", "-a", "-z", "-e", ".",
+		"HEAD", "--", ":(glob)*/"+notebook.NotebookMarker)
+	if err != nil && gitcmd.ExitCode(err) != 1 { // 1: no match
+		return nil, err
+	}
+	for _, match := range strings.Split(found, "\n") {
+		path, line, _ := strings.Cut(match, "\x00")
+		name := filepath.Dir(strings.TrimPrefix(path, "HEAD:"))
+		if _, ok := outside[name]; ok {
+			outside[name] += line + "\n"
+		}
+	}
+	return outside, nil
+}
+
+// checkedOut returns the folders in store's sparse checkout.
+func checkedOut(store string) (map[string]bool, error) {
+	listed, err := gitcmd.Run(store, "sparse-checkout", "list")
+	if err != nil {
+		return nil, err
+	}
+	folders := map[string]bool{}
+	for _, name := range strings.Split(listed, "\n") {
+		folders[name] = true
+	}
+	return folders, nil
+}
+
+// addToCheckout adds the folders names to store's sparse checkout, unless they
+// are all in it.
+func addToCheckout(store string, names []string) error {
+	if len(names) == 0 {
 		return nil
 	}
-	_, err = gitcmd.Run(store, append([]string{"sparse-checkout", "add", "--"}, add...)...)
+	inCheckout, err := checkedOut(store)
+	if err != nil {
+		return err
+	}
+	names = slices.DeleteFunc(names, func(name string) bool { return inCheckout[name] })
+	if len(names) == 0 {
+		return nil
+	}
+	_, err = gitcmd.Run(store, append([]string{"sparse-checkout", "add", "--"}, names...)...)
 	return err
 }
 
 // CheckOut adds a store notebook to its store's sparse checkout, so git can
 // read and write it there; a store that is not sparse is left alone. It
-// implements notebook.CheckOut.
+// implements notebook.Env.CheckOut.
 func CheckOut(notebookDir string) error {
 	store := filepath.Dir(notebookDir)
 	if !isSparse(store) {

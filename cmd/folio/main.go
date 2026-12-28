@@ -11,11 +11,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/nodataxyz/folio/internal/notebook"
 	"github.com/nodataxyz/folio/internal/storesync"
+	"golang.org/x/term"
 )
 
 const usage = `usage:
@@ -27,7 +29,10 @@ const usage = `usage:
     folio --all [<query>]      filter every store's notes; never creates
     folio --filter <query>     print the current notebook's matches, best first
     folio --dir                print the current notebook's folder
-    folio init [--local]       create the current folder's notebook
+    folio init                 create the current folder's notebook
+    folio init --store <owner> create it in this owner's store, for a folder
+                                 no store serves
+    folio init --local         create it as notes/ in the folder
     folio mv <old> <new>       move a folder and its notebook
     folio forget <folder>      delete an orphan's notebook, after confirmation
     folio check                report problems; exit 1 if any
@@ -46,6 +51,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	env.CheckOut = storesync.CheckOut
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fail(stderr, err)
@@ -57,9 +63,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Only a person at a terminal answers questions: a calling tool never
 	// answers on the user's behalf.
 	var ask notebook.Confirm
+	var pick notebook.Choose
 	if isTerminal(stdin) {
 		input := bufio.NewReader(stdin)
 		ask = func(question string) bool { return confirm(input, stderr, question) }
+		pick = func(question string, options []string) int { return choose(input, stderr, question, options) }
 	}
 
 	// A first word naming a command runs it, and with wrong arguments gets
@@ -74,9 +82,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "init":
 		switch {
 		case len(rest) == 0:
-			result, err = env.Init(cwd, false, ask)
+			result, err = env.Init(cwd, notebook.Place{}, pick)
 		case len(rest) == 1 && rest[0] == "--local":
-			result, err = env.Init(cwd, true, nil)
+			result, err = env.Init(cwd, notebook.Place{Local: true}, nil)
+		case len(rest) == 2 && rest[0] == "--store" && rest[1] != "":
+			result, err = env.Init(cwd, notebook.Place{Store: rest[1]}, nil)
 		default:
 			return usageError(stderr, args)
 		}
@@ -89,7 +99,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if len(rest) != 2 {
 			return usageError(stderr, args)
 		}
-		done, err := env.Move(rest[0], rest[1], storesync.CheckOut)
+		done, err := env.Move(rest[0], rest[1])
 		printLines(stdout, done)
 		if err != nil {
 			return fail(stderr, err)
@@ -209,12 +219,24 @@ func confirm(input *bufio.Reader, stderr io.Writer, question string) bool {
 	return answer == "y" || answer == "yes"
 }
 
+// choose lists options on stderr and reads the number of one from input; it
+// returns its index, -1 for any other answer.
+func choose(input *bufio.Reader, stderr io.Writer, question string, options []string) int {
+	fmt.Fprintf(stderr, "%s:\n", question)
+	for i, option := range options {
+		fmt.Fprintf(stderr, "  %d. %s\n", i+1, option)
+	}
+	fmt.Fprint(stderr, "number [none]: ")
+	answer, _ := input.ReadString('\n')
+	number, err := strconv.Atoi(strings.TrimSpace(answer))
+	if err != nil || number < 1 || number > len(options) {
+		return -1
+	}
+	return number - 1
+}
+
 // isTerminal reports whether reader is an interactive terminal.
 func isTerminal(reader io.Reader) bool {
 	file, ok := reader.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return ok && term.IsTerminal(int(file.Fd()))
 }

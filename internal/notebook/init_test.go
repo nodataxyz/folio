@@ -14,7 +14,7 @@ func TestInitInStoreWithGlobalTemplate(t *testing.T) {
 	storeDir := store(t, owner)
 	project := repo(t, filepath.Join(owner, "project"))
 
-	got, err := env.Init(project, false, nil)
+	got, err := env.Init(project, Place{}, nil)
 	want := filepath.Join(storeDir, "project")
 	wantPath(t, got, err, want)
 	for _, file := range []string{NotebookMarker, ".wikijump"} {
@@ -22,7 +22,7 @@ func TestInitInStoreWithGlobalTemplate(t *testing.T) {
 			t.Fatalf("%s missing from the new notebook", file)
 		}
 	}
-	got, err = env.Init(mkdir(t, filepath.Join(project, "src")), false, nil) // idempotent, from a subfolder
+	got, err = env.Init(mkdir(t, filepath.Join(project, "src")), Place{}, nil) // idempotent, from a subfolder
 	wantPath(t, got, err, want)
 }
 
@@ -34,7 +34,7 @@ func TestInitPrefersTheStoreTemplate(t *testing.T) {
 	write(t, filepath.Join(storeDir, TemplateDir, "sub", "store.md"), "store\n")
 	project := repo(t, filepath.Join(owner, "project"))
 
-	notebook, err := env.Init(project, false, nil)
+	notebook, err := env.Init(project, Place{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,14 +48,14 @@ func TestInitWithoutStoreNeedsLocalOrYes(t *testing.T) {
 	topic := mkdir(t, filepath.Join(env.Home, "scratch", "topic"))
 	want := filepath.Join(topic, LocalDir)
 
-	_, err := env.Init(topic, false, nil)
+	_, err := env.Init(topic, Place{}, nil)
 	wantError(t, err, "folio init --local")
-	_, err = env.Init(topic, false, no)
+	_, err = env.Init(topic, Place{}, pick(-1))
 	wantError(t, err, "no notebook created")
 	if exists(want) {
 		t.Fatal("a refused init created the notebook")
 	}
-	got, err := env.Init(topic, false, yes)
+	got, err := env.Init(topic, Place{}, pick(0))
 	wantPath(t, got, err, want)
 }
 
@@ -64,7 +64,7 @@ func TestInitLocal(t *testing.T) {
 	write(t, filepath.Join(env.Template, ".wikijump"), "")
 	topic := mkdir(t, filepath.Join(env.Home, "scratch", "topic"))
 
-	got, err := env.Init(topic, true, nil)
+	got, err := env.Init(topic, Place{Local: true}, nil)
 	wantPath(t, got, err, filepath.Join(topic, LocalDir))
 	if !isFile(filepath.Join(got, ".wikijump")) {
 		t.Fatal("template missing from the local notebook")
@@ -74,12 +74,12 @@ func TestInitLocal(t *testing.T) {
 func TestInitAsksAboutARepositoryWithoutStore(t *testing.T) {
 	env := newTestEnv(t)
 	project := repo(t, filepath.Join(env.Home, "GitHub", "owner", "project"))
-	var asked string
+	var asked []string
 
-	got, err := env.Init(project, false, func(question string) bool { asked = question; return true })
+	got, err := env.Init(project, Place{}, func(_ string, options []string) int { asked = options; return 0 })
 	wantPath(t, got, err, filepath.Join(project, LocalDir))
-	if !strings.Contains(asked, "inside the repository") {
-		t.Fatalf("question %q does not warn about the repository", asked)
+	if len(asked) != 1 || !strings.Contains(asked[0], "inside the repository") {
+		t.Fatalf("options %q do not warn about the repository", asked)
 	}
 }
 
@@ -90,11 +90,11 @@ func TestInitRefuses(t *testing.T) {
 	mkdir(t, filepath.Join(storeDir, "taken"))
 	taken := mkdir(t, filepath.Join(owner, "taken"))
 
-	_, err := env.Init(env.Home, true, nil)
+	_, err := env.Init(env.Home, Place{Local: true}, nil)
 	wantError(t, err, "~ itself")
-	_, err = env.Init(storeDir, true, nil)
+	_, err = env.Init(storeDir, Place{Local: true}, nil)
 	wantError(t, err, "inside the store")
-	_, err = env.Init(taken, false, nil)
+	_, err = env.Init(taken, Place{}, nil)
 	wantError(t, err, "not a notebook")
 	if entries, _ := os.ReadDir(storeDir); len(entries) != 2 {
 		t.Fatalf("store holds %d entries, want the marker and taken/ only", len(entries))

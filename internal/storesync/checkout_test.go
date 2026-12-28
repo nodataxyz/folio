@@ -23,7 +23,7 @@ func sparseMachine(t *testing.T) (string, notebook.Env) {
 	}
 	mustSync(t, a, full)
 	store, _ := machine(t, home, "c", url, "--filter=blob:none", "--sparse")
-	return store, notebook.Env{Home: filepath.Join(home, "c")}
+	return store, notebook.Env{Home: filepath.Join(home, "c"), CheckOut: CheckOut}
 }
 
 // wantRename fails unless git records note.md's rename from one notebook to
@@ -44,7 +44,7 @@ func TestMoveIntoANotebookOutsideTheSparseCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := env.Move(filepath.Join(owner, "one"), filepath.Join(owner, "renamed"), CheckOut); err != nil {
+	if _, err := env.Move(filepath.Join(owner, "one"), filepath.Join(owner, "renamed")); err != nil {
 		t.Fatal(err)
 	}
 	wantRename(t, store, "one", "renamed")
@@ -55,7 +55,7 @@ func TestMoveANotebookMissingFromTheSparseCheckout(t *testing.T) {
 	owner := filepath.Dir(store)
 	renamed := mkdir(t, filepath.Join(owner, "renamed")) // two/ was moved by hand
 
-	if _, err := env.Move(filepath.Join(owner, "two"), renamed, CheckOut); err != nil {
+	if _, err := env.Move(filepath.Join(owner, "two"), renamed); err != nil {
 		t.Fatal(err)
 	}
 	wantRename(t, store, "two", "renamed")
@@ -72,7 +72,7 @@ func TestMoveRefusesANotebookOutsideTheSparseCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := env.Move(filepath.Join(owner, "one"), filepath.Join(owner, "two"), CheckOut)
+	_, err := env.Move(filepath.Join(owner, "one"), filepath.Join(owner, "two"))
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("want an already exists refusal, got %v", err)
 	}
@@ -96,5 +96,16 @@ func TestCheckOutLeavesAFullStoreAlone(t *testing.T) {
 	}
 	if sparse := run(t, store, "git", "config", "--bool", "--default", "false", "core.sparseCheckout"); sparse != "false" {
 		t.Fatalf("a full store became sparse: %s", sparse)
+	}
+}
+
+func TestInitRefusesANameHeldOutsideTheSparseCheckout(t *testing.T) {
+	store, env := sparseMachine(t)
+	_, err := env.Init(mkdir(t, filepath.Join(env.Home, "one")), notebook.Place{Store: "owner"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "another folder") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if got := read(t, filepath.Join(store, "one", "note.md")); got != "one\n" {
+		t.Fatalf("the notebook changed: %q", got)
 	}
 }

@@ -112,20 +112,13 @@ func parseSwitchArgs(args []string) (switchArgs, error) {
 // owner has stores under more than one host.
 func everyStoreNote(env notebook.Env) ([]notes.Note, error) {
 	stores, _ := env.Stores()
-	hostsOf := map[string]int{}
-	for _, store := range stores {
-		hostsOf[notebook.Owner(store)]++
-	}
+	names := notebook.StoreNames(stores)
 	var list []notes.Note
 	found := false
-	for _, store := range stores {
-		prefix := notebook.Owner(store) + "/"
-		if hostsOf[notebook.Owner(store)] > 1 {
-			prefix = filepath.Base(filepath.Dir(filepath.Dir(store))) + "/" + prefix
-		}
+	for i, store := range stores {
 		for _, dir := range notebook.Notebooks(store) {
 			found = true
-			inNotebook, err := notes.List(dir, prefix+filepath.Base(dir)+"/")
+			inNotebook, err := notes.List(dir, names[i]+"/"+filepath.Base(dir)+"/")
 			if err != nil {
 				return nil, err
 			}
